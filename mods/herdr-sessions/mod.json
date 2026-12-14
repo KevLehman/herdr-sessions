@@ -1,0 +1,37 @@
+{
+  "title": "Sessions",
+  "version": "0.1.0",
+  "place": "none",
+  "overlay": {
+    "kind": "popup",
+    "at": "top",
+    "offset": 50,
+    "width": 640,
+    "height": 410
+  },
+  "palette": [
+    {
+      "title": "Session command center",
+      "command": "mod.open",
+      "args": {
+        "name": "herdr-sessions"
+      },
+      "group": "Sessions"
+    },
+    {
+      "title": "Agent history",
+      "command": "herdr-sessions.history",
+      "group": "Sessions"
+    },
+    {
+      "title": "New agent in project",
+      "command": "herdr-sessions.new",
+      "group": "Sessions"
+    },
+    {
+      "title": "Reopen agent tabs",
+      "command": "herdr-sessions.restart",
+      "group": "Sessions"
+    }
+  ]
+}
