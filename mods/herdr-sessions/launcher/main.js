@@ -1,5 +1,5 @@
 import { openProject } from "../projects.js";
-import { View, div, svg, image } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { folderKey, norm, recentList, openFolders } from "./folders.js";
 import { agents, checking, exec, theme, spaces, panes, knownAgents, pickFolder, notify, run, openOverlay, closeOverlay, props, window, shared, setShared } from "herdr";
@@ -23,7 +23,7 @@ function toggle(key, agent) {
   setShared(key, list.includes(agent) ? list.filter(k => k !== agent) : [...list, agent]);
 }
 
-export default class AgentMenu extends View {
+export default class AgentMenu {
   init(_props, cx) {
     this.agents = [];
     this.editing = false;
@@ -41,9 +41,16 @@ export default class AgentMenu extends View {
     if (!folder || this.launching) return;
     this.launching = true;
     cx.notify();
-    cx.spawn(async () => {
+    cx.spawn(async cx => {
       const machine = space?.machine ?? null;
-      await openProject(folder, agent.name, agent.run, machine);
+      try {
+        await openProject(folder, agent.name, agent.run, machine);
+      } catch {
+        this.launching = false;
+        notify({title:"Couldn’t open " + agent.name, body:"Check the folder and try again.", level:"error"});
+        cx.notify();
+        return;
+      }
       const key = folderKey(machine);
       setShared(key, recentList(keys(key), folder));
       closeOverlay(props().overlay);
@@ -99,7 +106,7 @@ export default class AgentMenu extends View {
   row(id, icon, name, action, hint = "", enabled = true, { close = true, dim = !enabled } = {}) {
     const t = theme();
     return h_flex().id(id).h(31).px(9).gap(10).rounded(7).items_center().flex_none()
-      .text_color(dim ? t.dim : t.foreground).when(enabled, el => el.hover(s => s.bg(t.selected)))
+      .text_color(dim ? t.dim : t.foreground).when(enabled, el => el.cursor_pointer().hover(s => s.bg(t.selected)))
       .on_click((_e, cx) => {
         if (!enabled) return;
         if (close) closeOverlay(props().overlay);
@@ -140,16 +147,20 @@ export default class AgentMenu extends View {
       const button=(id,label,action)=>this.row(id,div().w(4),label,action,"",!this.choosing,{close:false});
       const back=button("folder-back","‹ Back",cx=>{if(this.collision)this.collision=null;else this.choice=null;cx.notify();});
       const root=v_flex().w_full().p(6).gap(2).bg(t.popover).text_size(12.8).text_color(t.foreground)
-        .child(back).child(div().px(9).py(4).text_color(t.muted).child(folder ? [...new Set(entry.names)].join(", ")+" already here" : "Start "+agent.name+" in…"));
+        .child(h_flex().items_center().justify_between().child(back)
+          .child(div().px(9).text_size(12).font_medium().text_color(t.accent).child(agent.name)))
+        .child(div().px(9).py(6).font_semibold().child(folder ? [...new Set(entry.names)].join(", ")+" already here" : "Choose a project"));
       if(folder)return root.child(div().px(9).truncate().tooltip(folder).child(folder))
         .child(button("use-checkout","Use this folder",cx=>this.launch(agent,space,folder,cx)))
         .when(Boolean(entry.branch),el=>el.child(button("new-worktree","New worktree…",()=>{
           closeOverlay(props().overlay);openOverlay({mod:"worktree",kind:"dialog",width:460,height:280,props:{folder,machine:space?.machine,action:"new",tab:agent.name,argv:agent.run}});
         })));
-      return root.children(options.map((p,i)=>v_flex().id("folder-"+i).rounded(5).px(9).py(3).cursor_pointer().hover(s=>s.bg(t.selected))
+      return root.children(options.map((p,i)=>v_flex().id("folder-"+i).rounded(7).px(9).py(6).bg(t.surface).gap(2).cursor_pointer().hover(s=>s.bg(t.selected))
         .tooltip(p).on_click((_e,cx)=>this.checkRecent(p,cx))
-        .child(div().truncate().child(p.split("/").filter(Boolean).pop()||"/"))
-        .child(div().truncate().text_size(10).text_color(t.muted).child((recent.includes(p)?"Recent":"Open")+" · "+p))))
+        .child(h_flex().gap(6).items_center()
+          .child(div().flex_1().min_w(0).truncate().font_medium().child(p.split("/").filter(Boolean).pop()||"/"))
+          .child(div().text_size(11).text_color(open.has(p)?t.working:t.muted).child(open.has(p)?"Open":"Recent")))
+        .child(div().truncate().text_size(11).text_color(t.muted).child(p))))
         .child(button("browse-folder",space?.machine?"Enter remote path…":"Browse…",cx=>this.browse(agent,space,cx)));
     }
     const space = spaces().find(s => s.active);

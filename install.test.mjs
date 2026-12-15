@@ -29,6 +29,7 @@ test("install a single mod alongside the stock layout and preserve existing file
   assert.ok(files.every(f=>!f.includes(".test.") && !f.endsWith(".d.ts")));
   const layout = readFileSync(join(layouts,id.slice(6)+".json"),"utf8");
   assert.ok(layout.includes(id));
+  assert.doesNotMatch(layout,/"history"|"agent-tools"/);
   for (const m of layout.matchAll(/"mod": "([^"]+)"/g)) assert.ok([id,"sheet-side"].includes(m[1]));
   assert.notEqual(install().status,0);
   assert.equal(readFileSync(join(layouts,id.slice(6)+".json"),"utf8"),layout);

@@ -482,7 +482,7 @@ export function codexId(terminal, pid) {
   if (!pid || terminal?.foreground?.pid !== pid) return null;
   for (const word of Object.values(terminal.resume?.words ?? {})) {
     const r = word.record;
-    if (r?.gone_since != null || !r?.argv?.[0]?.endsWith("/codex")) continue;
+    if (r?.gone_since != null || r?.argv?.[0]?.split("/").pop() !== "codex") continue;
     if (r.owner?.pid === pid || r.ancestors?.some(p => p.pid === pid)) return resumedId(r.argv);
   }
   return null;

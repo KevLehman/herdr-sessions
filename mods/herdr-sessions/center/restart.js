@@ -1,15 +1,18 @@
 import { div } from 'gpui-kit';
 import { v_flex,h_flex } from 'gpui-base';
 import { progress,spinner } from './restart-state.js';
-import { exec,appHome,checking,terminals } from 'herdr';
+import { exec,appHome,checking,terminals,agents,shared } from 'herdr';
 export class Restart {
   constructor(cx,target=null) {
-    this.target=target;
+    this.target=target; this.omitted=new Set();
     this.phase='Checking open agents…'; this.entries=[];
     if(!checking())this.call(cx,[]);
   }
   call(cx,selection){
-    if(selection.length){this.phase='Reopening agents…';this.finished=new Map();}
+    if(selection.length){
+      this.phase='Reopening agents…';this.finished=new Map();
+      this.entries=this.entries.filter(([addr,pid])=>pid && !this.omitted.has(addr));
+    }
     cx.spawn(async cx=>{
       try{
         const args=!selection.length && this.target!==null?['--preview-one',this.target]:selection;
@@ -33,18 +36,56 @@ export class Restart {
       if(p?.pid===pid){if(!p.active)this.finished.set(addr,p);return p;}
       return this.finished.get(addr) || {label:'Queued',active:false};
     };
-    const accepted=ready?this.entries.filter(r=>r[1]):[];
-    const button=(id,title,fn)=>div().id(id).rounded(5).px(9).py(4).bg(t.selected).cursor_pointer().on_click(fn).child(title);
-    return v_flex().id('restart-preview').p(14).size_full().gap(7).bg(t.popover).text_color(t.foreground)
-      .child(div().font_semibold().child(this.target===null?'Reopen agent tabs':'Restart agent · '+this.target))
-      .child(div().text_size(12).text_color(t.muted).child(ready?(this.target===null?'Finish any unsent drafts first. Conversations reopen in their existing panes.':accepted.length?'Finish any unsent draft. This conversation will reopen in the same pane.':'This agent can’t be restarted right now.'):this.phase))
-      .child(v_flex().id('restart-list').flex_1().min_h(0).overflow_y_scrollbar().gap(3).children(this.entries.map(([addr,pid,reason,name])=>{
-        const p=state(addr,pid);
-        return h_flex().gap(5).items_center().when(p?.active,el=>el.child(spinner(t,p.label)))
-          .child(div().text_size(12).text_color(!pid && !done?t.dim:t.foreground).child([name,addr,done?pid:p?.label || reason || 'Ready'].filter(Boolean).join('  ·  ')));
-      })))
-      .child(h_flex().gap(8)
-        .when(accepted.length>0,el=>el.child(button('apply',this.target===null?'Reopen '+accepted.length:'Restart agent',(e,cx)=>{if(this.phase==='Preview'){this.call(cx,accepted.map(([a,p])=>a+':'+p));cx.notify();}})))
-        .child(button('close-restart',ready?'Cancel':'Close',close)));
+    const hidden=shared('names.hidden');
+    const byAddress=new Map(agents().map(a=>[a.address,a]));
+    const names=hidden?null:shared('agent.taskNames');
+    const batch=this.target===null;
+    const eligible=ready?this.entries.filter(r=>r[1]):[];
+    const selected=eligible.filter(([addr])=>!this.omitted.has(addr));
+    const canStart=selected.length>0;
+    const button=(id,title,fn,primary=false)=>h_flex().id(id).rounded(7).px(10).h(30).items_center()
+      .bg(primary?t.solid:t.raised).text_color(primary?t.solid_foreground:t.foreground).text_size(12)
+      .cursor_pointer().hover(s=>s.bg(primary?t.accent:t.hover)).on_click(fn).child(title);
+    const hint=batch?'Finish unsent drafts first. Selected agents reopen in their current panes.'
+      :canStart?'Finish any unsent draft first. This agent will reopen in the same pane.':'This agent can’t restart right now.';
+    return v_flex().id('restart-preview').p(14).size_full().gap(9).bg(t.popover).text_color(t.foreground)
+      .child(div().text_size(16).font_semibold().child(batch?'Reopen agent tabs':'Restart agent · '+this.target))
+      .child(div().text_size(12).text_color(t.muted).child(ready?hint:this.phase))
+      .child(v_flex().id('restart-list').flex_1().min_h(0).rounded(8).bg(t.surface).p(5).overflow_y_scrollbar()
+        .when(ready && !this.entries.length,el=>el.child(div().p(8).text_size(12).text_color(t.muted).child('No Codex or Claude agents are open.')))
+        .children(this.entries.map(([addr,pid,reason,name])=>{
+          const p=state(addr,pid), included=!this.omitted.has(addr);
+          const agent=byAddress.get(addr);
+          const title=!hidden && (agent?.pane_name || names?.[agent?.pane] || agent?.title);
+          const detail=[hidden?agent?.program?.name:name,addr].filter(Boolean).join(' · ');
+          const label=done?pid:p?.label || reason || 'Ready';
+          return h_flex().gap(8).px(8).py(7).rounded(6).flex_none().items_center()
+            .when(Boolean(batch && ready && pid),el=>el.id('select-'+addr).cursor_pointer().hover(s=>s.bg(t.hover))
+              .on_click((_,cx)=>{
+                if(this.phase!=='Preview')return;
+                if(this.omitted.has(addr))this.omitted.delete(addr);else this.omitted.add(addr);
+                cx.notify();
+              })
+              .child(h_flex().size(15).flex_none().rounded(4).border_1().border_color(included?t.accent:t.input)
+                .bg(included?t.accent:t.surface).items_center().justify_center().text_size(11).text_color(t.accent_foreground)
+                .child(included?'✓':'')))
+            .when(Boolean(p?.active),el=>el.child(spinner(t,p.label)))
+            .child(v_flex().flex_1().min_w(0).gap(2)
+              .when(Boolean(title),el=>el.child(div().truncate().text_size(13).font_medium().tooltip(title).child(title)))
+              .child(div().truncate().text_size(12).text_color(title || (!pid && !done)?t.muted:t.foreground)
+                .child(detail || 'Unavailable')))
+            .child(div().max_w(280).truncate().text_size(12).tooltip(String(label)).text_color(done && pid!=='reopened'?t.blocked:t.muted).child(String(label)));
+        })))
+      .child(h_flex().gap(8).items_center()
+        .when(batch && eligible.length>0,el=>el.child(button('toggle-all',selected.length===eligible.length?'Clear all':'Select all',(_,cx)=>{
+          this.omitted=selected.length===eligible.length?new Set(eligible.map(r=>r[0])):new Set();
+          cx.notify();
+        })))
+        .child(div().flex_1())
+        .child(button('close-restart',ready?'Cancel':'Close',close))
+        .when(canStart,el=>el.child(button('apply',batch?'Reopen '+selected.length:'Restart agent',(_,cx)=>{
+          if(this.phase!=='Preview')return;
+          this.call(cx,selected.map(([a,p])=>a+':'+p));cx.notify();
+        },true))));
   }
 }

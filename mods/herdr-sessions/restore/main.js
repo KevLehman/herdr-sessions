@@ -1,4 +1,4 @@
-import { View, div } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, checking, closeOverlay, exec, machines, notify, openOverlay, panes, props, spaces, terminals, theme, window } from "herdr";
 import { live } from "../history/sessions.js";
@@ -12,7 +12,7 @@ async function recovery(action,rows) {
   return JSON.parse(result.stdout);
 }
 
-export default class PreviousTabs extends View {
+export default class PreviousTabs {
   init(_props,cx) {
     this.handle=cx.focus_handle();
     this.omitted=new Set();
@@ -75,18 +75,20 @@ export default class PreviousTabs extends View {
       .cursor_pointer().on_click((_e,c)=>{if(enabled)act(c);}).child(text);
     return v_flex().id("restore-sessions").track_focus(this.handle).size_full().p(16).gap(9).bg(t.popover).text_color(t.foreground).text_size(13)
       .on_key_down((e,c)=>{if(e.key==="enter")this.restore(c,rows);else if(e.key==="escape" && !this.busy)closeOverlay(props().overlay);else return;c.stop_propagation();})
-      .child(div().text_size(16).font_semibold().child("Restore agent sessions?"))
+      .child(div().text_size(17).font_semibold().child("Restore agent sessions"))
       .child(div().text_color(t.muted).child("Choose the conversations to reopen in their previous panes."))
       .child(h_flex().gap(8).items_center().child(div().flex_1().child(count+" of "+rows.length+" selected"))
         .child(button("select-all","Select all",c=>{this.omitted.clear();c.notify();},!this.busy && count<rows.length))
         .child(button("select-none","Select none",c=>{this.omitted=new Set(rows.map(r=>r.session));c.notify();},!this.busy && count>0)))
-      .child(v_flex().id("session-list").flex_1().min_h(0).overflow_y_scrollbar().children(rows.map(r=>
-        h_flex().id(r.session).h(44).gap(9).px(6).items_center().flex_none().cursor_pointer().hover(s=>s.bg(t.hover))
+      .child(v_flex().id("session-list").flex_1().min_h(0).p(5).bg(t.surface).rounded(9).overflow_y_scrollbar().children(rows.map(r=>
+        h_flex().id(r.session).h(46).gap(10).px(8).rounded(6).items_center().flex_none().cursor_pointer().hover(s=>s.bg(t.hover))
           .on_click((_e,c)=>{if(this.busy)return;if(this.omitted.has(r.session))this.omitted.delete(r.session);else this.omitted.add(r.session);c.notify();})
-          .child(div().w(18).child(this.omitted.has(r.session)?"☐":"☑"))
+          .child(h_flex().size(15).flex_none().rounded(4).border_1().border_color(this.omitted.has(r.session)?t.input:t.accent)
+            .bg(this.omitted.has(r.session)?t.surface:t.accent).items_center().justify_center()
+            .text_color(t.accent_foreground).text_size(11).font_semibold().child(this.omitted.has(r.session)?"":"✓"))
           .child(v_flex().flex_1().min_w(0).child(div().truncate().child(r.title || r.session))
             .child(div().truncate().text_size(11).text_color(t.muted).child((r.tool==="claude"?"Claude Code":"Codex")+" · "+r.folder+" · "+r.terminal))))))
-      .child(div().text_color(t.muted).child(this.error || ""))
+      .child(div().text_color(t.blocked).child(this.error || ""))
       .child(h_flex().justify_end().gap(8).child(button("cancel","Not now",()=>closeOverlay(props().overlay),!this.busy))
         .child(button("resume",this.busy?"Restoring…":"Restore selected ("+count+")",c=>this.restore(c,rows),!this.busy && count>0,true)));
   }

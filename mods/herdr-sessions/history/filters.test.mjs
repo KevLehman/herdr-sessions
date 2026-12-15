@@ -47,3 +47,32 @@ key("down");
 assert.equal(ui.at,0,"the hidden session selection should not move while choosing a project");
 ui.submit("tab",cx);
 assert.equal(ui.project,dirs[0]);
+
+ui.picker=null;ui.project=null;ui.branch=null;ui.at=1;
+ui.update(cx);
+const picked=ui.current();
+ui.all=[{path:"new",id:"new",cwd:"/other"},...ui.all];
+ui.update(cx,true);
+assert.equal(ui.current(),picked,"Refreshing the index should keep the selected session");
+
+let fail, job;
+data.searchText=()=>new Promise((_,reject)=>{fail=reject});
+const search={notify(){},timer:{after:(_,fn)=>fn(search)},spawn:fn=>job=fn(search)};
+ui.query="/old";
+ui.update(search);
+ui.query="/current";
+ui.update(cx);
+fail(Error("Superseded"));
+await job;
+assert.equal(ui.searching,true,"A stale error cannot stop a newer search");
+
+const reload=[];
+data.preview=()=>new Promise(resolve=>reload.push(resolve));
+ui.rows=[{path:"session",mtime:1}];ui.at=0;
+ui.select(search);
+const earlier=job;
+ui.rows=[{path:"session",mtime:2}];
+ui.select(search);
+reload[1]([{text:"latest"}]);await job;
+reload[0]([{text:"old"}]);await earlier;
+assert.equal(ui.previews.session.items[0].text,"latest","Late reads must not replace newer previews");

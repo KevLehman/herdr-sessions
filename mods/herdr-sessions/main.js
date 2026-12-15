@@ -17,6 +17,7 @@ export default class Sessions extends View {
   init(_, cx) {
     const p = props() || {};
     const part = p.part || (p.overlay ? "center" : "button");
+    // Only the root extends View. Herdr would also initialize nested Views on construction.
     this.view = new parts[part]();
     this.view.init?.(p, cx);
     if (part !== "button") return;

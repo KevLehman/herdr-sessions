@@ -19,7 +19,8 @@
       "group": "Sessions"
     },
     {
-      "title": "Agent history",
+      "title": "Session history",
+      "words": "agent resume search conversations fork",
       "command": "herdr-sessions.history",
       "group": "Sessions"
     },

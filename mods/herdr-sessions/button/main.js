@@ -1,8 +1,8 @@
-import { View, div, svg } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { layout, openOverlay, theme } from "herdr";
 
-export default class SidebarLauncher extends View {
+export default class SidebarLauncher {
   render() {
     const t = theme();
     const width = layout()?.children?.find(c => c.id === "sidebar")?.size?.px ?? 300;

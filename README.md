@@ -21,10 +21,10 @@ Select **sessions** in Herdr if this is your first mod. When you install another
 
 ## Use Sessions
 
-- Open **Session command center** from the palette. Search by project, agent or branch, or type `>` for commands. To use **⌘K**, merge the supplied `keys.json` binding into your global keys only if the shortcut is free.
-- **New agent** reuses the matching project space or creates one. **History** shows recent sessions with an excerpt. Filter by project or branch, search transcript text with `/`, then resume or fork.
+- Open **Session command center** from the palette. Search by agent, project, branch or status. Combine filters like `repo:demo status:working`. Agent Desk adds session-linked PR numbers (`#891` or `pr:891`). With Collab installed, search recorded edits by filename or `file:avatar`. Type `pending reviews` to open a matching peer review. Results use the current process and load in the background. Choose **Commands** to filter actions. Typing `>` does the same thing. To use **⌘K**, merge the supplied `keys.json` binding into your global keys only if the shortcut is free.
+- **New agent** reuses the matching project space or creates one. Open **Session history** in the command center or palette. Type `>history refund` to start with a search, or click **Session history** to carry the current query over. History shows up to 30 days of sessions with excerpts. Filter by project or branch, search transcript text with `/`, then resume or fork.
 - Keep the layout active while working so Sessions can record the current agent panes. On reopening Herdr, verified candidates in matching shells start selected. Deselect any to skip. Regular terminals are excluded.
-- **Reopen agent tabs** restarts selected eligible agents in place. Finish drafts first. The restart action can close the current process before a resume succeeds. If startup cannot be confirmed, inspect that pane before retrying.
+- **Reopen agent tabs** starts with all eligible agents checked. Deselect any you want to leave running before you reopen the rest in place. Finish drafts first. The restart action can close the current process before a resume succeeds. If startup cannot be confirmed, inspect that pane before retrying.
 
 ## Data and permissions
 

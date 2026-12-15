@@ -6,7 +6,7 @@ Reopen the conversation you were working on, even when several agents share a re
 
 ## What you see
 
-Keep a 36px New agent control above the lists and a History button in the 30px toolbar. Use the current theme. The 640×410 command popup has a search field, eight visible results and a small key hint. The 920×560 history dialog places filters and results beside a preview.
+Keep a 36px New agent control above the lists and offer Session history as a command. Use the current theme. The 640×410 command popup has a search field, six visible results and a small key hint. The 920×560 history dialog places filters and results beside a preview.
 
 ## How it behaves
 
@@ -14,7 +14,7 @@ Show waiting agents first, then done, working and idle. Arrow keys move selectio
 
 ## Built from
 
-Register herdr-sessions once. Its button part tracks startup, history with button=true opens the browser, launcher handles new agents, center handles the default popup and restart modes, and restore handles the selection dialog. Use props(), nextCommand(), agents(), terminals(), spaces(), panes(), knownAgents(), hc, tab.new, space.new and openOverlay(). Use the built-in changes panel. Share a Git checkout resolver across launcher and history. Keep history icons and its MIT notice.
+Register herdr-sessions once. Its button part tracks startup, history opens the browser with the optional query, launcher handles new agents, center handles the default popup and restart modes, and restore handles the selection dialog. Use props(), nextCommand(), agents(), terminals(), spaces(), panes(), knownAgents(), hc, tab.new, space.new and openOverlay(). Use the built-in changes panel. Share a Git checkout resolver across launcher and history. Keep history icons and its MIT notice.
 
 ## Watch out
 

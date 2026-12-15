@@ -1,7 +1,7 @@
 // Agent sessions for Herdr: a popup that finds any past Claude Code, Codex, omo, omp or pi session by
 // what was said in it, previews it, and brings it back in a new tab or a split, or shows
 // it if it's running now.
-import { View, div, image, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { agents, checking, closeOverlay, focused, knownAgents, nextCommand, notify, openOverlay, panes, props, run, settings, spaces, theme } from "herdr";
 import * as data from "./sessions.js";
@@ -28,7 +28,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 // on_size_change reports sizes with the app's zoom applied; layout values are unzoomed.
 const unzoom = (px) => px / (Number(settings()?.zoom) || 1);
 
-// The terminal the popup was opened over: where "Send" pastes. Mod panes have none.
+// The terminal the popup was opened over: where "Paste" writes. Mod panes have none.
 function sendTarget() {
   const terminal = focused()?.terminal;
   if (!terminal) return null;
@@ -39,13 +39,13 @@ function sendTarget() {
 
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
-export default class Sessions extends View {
+export default class Sessions {
   init(_props, cx) {
     if (_props?.button || checking()) return;
     this.closedOnly = true;
     this.roots = new Map();
     this.project = this.branch = this.picker = null;
-    this.query = "";
+    this.query = _props?.query || "";
     this.at = 0;
     this.all = null;   // every session, newest first
     this.rows = null;  // what the query shows
@@ -62,32 +62,41 @@ export default class Sessions extends View {
       cx.notify();
     });
     this.input = InputState.new({ placeholder: "Find a session…   /text searches what was said" });
+    if(this.query)this.input.set_value(this.query);
     this.input.on("change", (_e, cx) => { this.picker = null; this.query = this.input.value(); this.at = 0; this.update(cx); });
     this.input.on("submit", (e, cx) => this.submit(e?.secondary ? "copy" : e?.shift ? "right" : "tab", cx));
     this.input.focus();
     cx.timer.after(400, () => this.input.focus());
     cx.spawn(async (cx) => {
       try {
-        const cache = await data.cached();
-        this.liveIds = await data.live().catch(() => ({}));
+        const [cache, ids] = await Promise.all([data.cached(), data.live().catch(() => ({}))]);
+        this.liveIds = ids;
         if (cache) { this.all = data.visible(cache.sessions); this.update(cx); }
         this.all = (await data.load(cache)).sessions;
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
-      this.update(cx);
+      this.update(cx, true);
       const dirs = [...new Set(this.all?.map(s => s.cwd))];
       for (let i=0; i<dirs.length; i+=4) {
         await Promise.all(dirs.slice(i,i+4).map(async cwd => this.roots.set(cwd, await checkout(cwd))));
       }
       this.ready = true;
-      this.update(cx);
+      cx.notify();
     });
     // Agents start and stop while the popup is open.
     cx.timer.every(4000, (cx) => {
+      if (this.polling || !this.ready) return;
+      this.polling = true;
       cx.spawn(async (cx) => {
         const next = await data.live().catch(() => null);
-        if (next && JSON.stringify(next) !== JSON.stringify(this.liveIds)) { this.liveIds = next; this.update(cx); }
+        this.polling = false;
+        if (!next || JSON.stringify(next) === JSON.stringify(this.liveIds)) return;
+        const changed = Object.keys(next).length !== Object.keys(this.liveIds).length ||
+          Object.keys(next).some(id => !this.liveIds[id]);
+        this.liveIds = next;
+        if (changed && this.closedOnly) this.update(cx, true);
+        else cx.notify();
       });
     });
     cx.spawn(async (cx) => {
@@ -115,20 +124,24 @@ export default class Sessions extends View {
   }
 
   // Filtering by title and folder is instant; transcript search waits for typing to pause.
-  update(cx) {
+  update(cx, refresh = false) {
+    const path = refresh ? this.current()?.path : null;
     const n = ++this.n, q = this.query;
     if (!this.all) return cx.notify();
     const list = data.history(this.all, this.liveIds, this.closedOnly, this.project, this.branch, this.roots);
     if (!this.textMode()) {
+      this.searchError = null;
       this.hits = {};
       this.searching = false;
       this.rows = data.match(list, q);
-      this.at = Math.max(0, Math.min(this.at, this.rows.length - 1));
+      const index = path ? this.rows.findIndex(s => s.path === path) : -1;
+      this.at = index >= 0 ? index : Math.max(0, Math.min(this.at, this.rows.length - 1));
       this.select(cx);
       return cx.notify();
     }
     const term = q.slice(1).trim();
-    this.rows = []; this.hits = {}; this.at = 0;
+    this.searchError = null;
+    if (!refresh) { this.rows = []; this.hits = {}; this.at = 0; }
     if (!term) { this.searching = false; return cx.notify(); }
     this.searching = true;
     cx.notify();
@@ -140,9 +153,11 @@ export default class Sessions extends View {
           if (n !== this.n) return;
           this.hits = hits;
           this.rows = list.filter((s) => hits[s.path] !== undefined);
-          this.at = Math.max(0, Math.min(this.at, this.rows.length - 1));
-          this.error = null;
-        } catch (e) { if (n === this.n) this.error = String(e?.message ?? e); }
+          this.at = Math.max(0, this.rows.findIndex(s => s.path === path));
+        } catch (e) {
+          if (n !== this.n) return;
+          this.searchError = String(e?.message ?? e);
+        }
         this.searching = false;
         this.select(cx);
         cx.notify();
@@ -170,12 +185,14 @@ export default class Sessions extends View {
   // Loads the selected session's preview once the selection rests.
   select(cx) {
     const s = this.current();
-    if (!s || this.previews[s.path]?.mtime === s.mtime) return;
     const n = (this.selN = (this.selN ?? 0) + 1);
+    if (!s || this.previews[s.path]?.mtime === s.mtime) return;
+    delete this.previews[s.path];
     cx.timer.after(90, (cx) => {
       if (n !== this.selN) return;
       cx.spawn(async (cx) => {
         const items = await data.preview(s).catch(() => null);
+        if (n !== this.selN) return;
         this.previews[s.path] = { mtime: s.mtime, items };
         cx.notify();
       });
@@ -276,6 +293,7 @@ export default class Sessions extends View {
     const project = data.project({cwd:this.roots.get(s.cwd) || s.cwd});
     const detail = hit !== undefined ? `${project} · ${hit}` : [project, s.branch].filter(Boolean).join(" · ");
     return h_flex().id(`row-${s.path}`).h(ROW).flex_none().px(10).gap(10).items_center().rounded(7).cursor_pointer()
+      .border_l(2).border_color(index === this.at ? t.accent : "#00000000")
       .when(index === this.at, (el) => el.bg(t.selected))
       .hover((el) => el.bg(t.hover))
       .on_click((e, cx) => {
@@ -303,27 +321,24 @@ export default class Sessions extends View {
       .child(svg(ICON(icon)).size(13).flex_none().text_color(t.dim))
       .child(div().truncate().text_size(12).text_color(color).child(text));
     const items = p?.items ?? [];
-    return v_flex().flex_1().min_w(0).h_full().min_h(0).gap(10).pl(14).border_l_1().border_color(t.border)
+    return v_flex().flex_1().min_w(0).h_full().min_h(0).gap(10).p(12).bg(t.surface).rounded(10)
       .child(v_flex().gap(6).flex_none()
         .child(h_flex().gap(8).items_center()
           .child(this.agentIcon(s, 18))
           .child(div().flex_1().min_w(0).truncate().text_size(14).font_semibold().text_color(t.foreground).child(data.headline(s))))
-        .when(Boolean(s.prompt && data.headline(s) !== s.prompt), (el) =>
-          el.child(div().text_size(12).text_color(t.muted).child(clip(s.prompt, 160))))
-        .when(Boolean(s.topic && !s.prompt.includes(s.topic.replace(/…$/, ""))), el =>
-          el.child(div().text_size(12).text_color(t.foreground).child("Also discussed · " + s.topic)))
+        .when(!items.length && Boolean(s.topic), el =>
+          el.child(div().truncate().text_size(12).text_color(t.muted).tooltip(s.topic).child(s.topic)))
         .child(meta("folder", data.tilde(s.cwd ?? "?")))
         .when(Boolean(s.branch), (el) => el.child(meta("git-branch", s.branch)))
         .child(meta("clock", `${data.agentName(s)} · ${ago(s.mtime) === "now" ? "just now" : `${ago(s.mtime)} ago`} · ${s.turns} ${s.turns === 1 ? "turn" : "turns"}`))
-        .child(meta("hash", s.id, t.dim))
         .when(Boolean(live), (el) => el.child(h_flex().gap(7).items_center()
           .child(div().size(8).rounded(4).flex_none().bg(t[live.status] ?? t.working))
           .child(div().truncate().text_size(12).text_color(t.foreground).child(`Running in ${live.where} · ${live.status}`)))))
       .child(h_flex().gap(6).flex_none().items_center()
         .child(this.button("act-resume", live ? "Show" : "Resume", t, (cx) => this.submit("tab", cx)))
         .child(this.button("act-fork", "Fork", t, (cx) => this.submit("fork", cx)))
-        .child(this.button("act-send", this.target ? `Send to ${this.target.name}` : "Send", t, (cx) => this.sendLast(cx), !this.target || !items.length))
-        .child(this.button("act-copy", "Copy id", t, (cx) => this.submit("copy", cx))))
+        .child(this.button("act-send", this.target ? `Paste to ${clip(this.target.name, 14)}` : "Paste", t, (cx) => this.sendLast(cx), !this.target || !items.length))
+        .child(this.button("act-copy", "Copy ID", t, (cx) => this.submit("copy", cx)).tooltip(s.id)))
       .child(div().h(1).flex_none().bg(t.border))
       .when(!items.length, (el) => el.child(div().text_size(12).text_color(t.dim).child(p ? "Nothing to preview" : "Loading…")))
       .child(v_flex().id("exchanges").flex_1().min_h(0).gap(10).overflow_hidden()
@@ -335,14 +350,15 @@ export default class Sessions extends View {
             .when(Boolean(this.target), (el) => el.child(div().id(`send-${i}`).px(6).rounded(4).text_size(11).text_color(t.dim).cursor_pointer()
               .hover((x) => x.text_color(t.accent).bg(t.hover))
               .on_click((_e, cx) => this.send([m.src], cx))
-              .child("Send"))))
+              .tooltip("Paste into the focused agent without sending").child("Paste"))))
           .child(div().text_size(12.5).text_color(m.who === "you" ? t.foreground : t.muted).child(m.text)))));
   }
 
   button(id, label, t, act, disabled = false) {
-    return h_flex().id(id).h(24).px(9).flex_none().items_center().rounded(6).border_1().border_color(t.border)
-      .text_size(12).text_color(disabled ? t.dim : t.foreground)
-      .when(!disabled, (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).on_click((_e, cx) => act(cx)))
+    const primary = id === "act-resume";
+    return h_flex().id(id).h(28).px(9).flex_none().items_center().rounded(6)
+      .bg(primary ? t.solid : t.raised).text_size(12).text_color(disabled ? t.dim : primary ? t.solid_foreground : t.foreground)
+      .when(!disabled, (el) => el.cursor_pointer().hover((x) => x.bg(primary ? t.accent : t.hover)).on_click((_e, cx) => act(cx)))
       .child(label);
   }
 
@@ -421,19 +437,20 @@ export default class Sessions extends View {
     const fit = this.fit();
     const first = Math.max(0, Math.min(this.at - Math.floor(fit / 2), rows.length - fit));
     const shown = rows.slice(first, first + fit);
-    const status = this.error ?? (this.rows === null ? "Reading sessions…"
+    const status = this.searchError ?? this.error ?? (this.rows === null ? "Reading sessions…"
       : this.searching && !rows.length ? "Searching transcripts…"
       : rows.length ? null
       : text ? (this.query.slice(1).trim() ? "No matches in these sessions" : "Type to search the selected sessions")
-      : this.all?.length ? "No sessions match" : "No Claude Code, Codex, omo, omp or pi sessions found");
+      : this.all?.length ? "No matches. Try another project or clear the filters." : "No sessions with an excerpt in the last 30 days.");
     const live = Object.keys(this.liveIds).length;
-    const footer = this.picker ? "↑ ↓ select · Enter apply · Esc go back" : "Enter resume · Shift+Enter split here · Ctrl+O fork · Ctrl+S send last exchange · ⌘/Ctrl+Enter copy id · Tab search transcripts";
+    const footer = this.picker ? "↑ ↓   Select      Enter   Apply      Esc   Back"
+      : "Enter   Open      Shift Enter   Split      Ctrl O   Fork      Ctrl S   Paste last exchange      Tab   " + (text ? "Search titles" : "Search transcripts");
     // A popup sizes to its content, so the height is set here and stays put while typing.
     return v_flex().id("sessions").w_full().h(560).min_h(0).p(14).gap(10).bg(t.popover).text_size(13)
       .on_key_down((e, cx) => this.key(e, cx))
       .child(h_flex().justify_between().items_center()
         .child(h_flex().gap(8).items_center()
-          .child(div().text_size(15).font_semibold().text_color(t.foreground).child(text ? "Search transcripts" : "Agent history"))
+          .child(div().text_size(16).font_semibold().text_color(t.foreground).child(text ? "Search transcripts" : "Session history"))
           .child(this.button("filter", this.closedOnly ? "✓ Closed only" : "All sessions", t, cx => {
             this.closedOnly = !this.closedOnly; this.at = 0; this.update(cx);
           }))
@@ -452,9 +469,9 @@ export default class Sessions extends View {
             const steps = Math.trunc(this.wheel);
             if (steps) { this.wheel -= steps; this.move(-steps, cx); cx.notify(); }
           })
-          .when(Boolean(status), (el) => el.child(div().p(8).text_color(this.error ? t.blocked : t.muted).child(status ?? "")))
+          .when(Boolean(status), (el) => el.child(div().p(8).text_color(this.error || this.searchError ? t.blocked : t.muted).child(status ?? "")))
           .children(shown.map((s, i) => this.row(s, first + i, t))))
         .child(this.previewPane(t)))
-      .child(div().flex_none().truncate().text_size(12).text_color(t.dim).child(footer));
+      .child(div().flex_none().truncate().text_size(11).text_color(t.muted).child(footer));
   }
 }

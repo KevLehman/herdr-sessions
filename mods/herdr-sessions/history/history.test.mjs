@@ -37,3 +37,8 @@ assert.equal(codexId(terminal,2),id);
 assert.equal(codexId(terminal,3),null);
 record.gone_since = 42;
 assert.equal(codexId(terminal,2),null);
+delete record.gone_since;
+record.argv[0]="codex";
+assert.equal(codexId(terminal,2),id,"Accept bare codex executable for the matching PID");
+record.argv[0]="/bin/not-codex";
+assert.equal(codexId(terminal,2),null);

@@ -68,3 +68,20 @@ test("never cross machines", async ()=>{
   const [,args] = await launch("/work/api",[remote,other],remote);
   assert.equal(args.machine,"remote");
 });
+
+test("A launch failure keeps the chosen agent and allows retry",async()=>{
+  let task, error, closes=0;
+  const cx={notify(){},spawn:fn=>task=fn(cx)};
+  const Menu=vm.runInNewContext(source+";AgentMenu",{
+    ...folders,View:class {},props:()=>({}),closeOverlay(){closes++},notify:n=>error=n,
+    spaces:()=>[],panes:()=>[],exec:async()=>({code:1}),run(){throw Error("unavailable")}
+  });
+  const menu=new Menu();
+  menu.chooseFolder(agent,active,cx);
+  menu.launch(agent,active,"/work",cx);
+  await task;
+  assert.equal(menu.launching,false);
+  assert.equal(menu.choice.agent,agent);
+  assert.equal(closes,0);
+  assert.equal(error.level,"error");
+});
